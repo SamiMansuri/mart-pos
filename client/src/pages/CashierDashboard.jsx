@@ -34,22 +34,72 @@ import {
 import AddCustomerModal from '../components/AddCustomerModal';
 import BillSummary from '../components/BillSummary';
 import BarcodeScanner from '../components/BarcodeScanner';
+import {
+  initTabDraft,
+  findOrphanDrafts,
+  setTabDraftId,
+  writeDraftById,
+  deleteDraftById,
+  touchDraftHeartbeat,
+  verifyDraftIdWithOpenTabs,
+  HEARTBEAT_INTERVAL_MS,
+} from '../hooks/usePersistentState';
+import './CashierDashboard.css';
+
+const formatSavedTime = (timestamp) => {
+  if (!timestamp) return 'unknown time';
+  const date = new Date(timestamp);
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) {
+    return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  return date.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+};
 
 // ProductCard component removed as it's no longer used in the new layout
 
 const CashierDashboard = () => {
   const navigate = useNavigate();
+  const [initialTabState] = useState(() => {
+    const resolved = initTabDraft();
+    const orphans = resolved.existingDraft
+      ? []
+      : findOrphanDrafts(resolved.draftId);
+    return { ...resolved, orphans };
+  });
+  const [draftId, setDraftId] = useState(initialTabState.draftId);
+  const initialDraftValue = initialTabState.existingDraft?.value || null;
+  const loadedDraftJsonRef = useRef(
+    initialDraftValue ? JSON.stringify(initialDraftValue) : null,
+  );
+  const initialDraftItemsRef = useRef(initialDraftValue?.items || []);
+  const draftHydratedRef = useRef(!initialDraftValue);
+  const draftDiscardedRef = useRef(false);
+  const [showRestoredBanner, setShowRestoredBanner] = useState(
+    () => Boolean(initialTabState.existingDraft),
+  );
+  const [orphanDrafts, setOrphanDrafts] = useState(initialTabState.orphans);
+  const [restoringOrphanId, setRestoringOrphanId] = useState(null);
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
   const [loading, setLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [status, setStatus] = useState({ type: '', message: '' });
   const [searchTerm, setSearchTerm] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [paymentMethod, setPaymentMethod] = useState(
+    () => initialDraftValue?.paymentMethod || 'CASH',
+  );
   const searchRef = useRef(null);
   const [activeSection, setActiveSection] = useState('SEARCH'); // 'SEARCH', 'CART', 'BILL_SUMMARY'
   const [selectedCartIndex, setSelectedCartIndex] = useState(-1);
-  const [roundAdjust, setRoundAdjust] = useState(0);
+  const [roundAdjust, setRoundAdjust] = useState(
+    () => initialDraftValue?.roundAdjust ?? 0,
+  );
   const qtyRefs = useRef([]);
 
   // Customer State (General)
@@ -60,7 +110,9 @@ const CashierDashboard = () => {
   const [addCustomerModalOpen, setAddCustomerModalOpen] = useState(false);
   
   // Marketing Phone Capture
-  const [customerPhoneInput, setCustomerPhoneInput] = useState('');
+  const [customerPhoneInput, setCustomerPhoneInput] = useState(
+    () => initialDraftValue?.customerPhone || '',
+  );
 
   // Credit Bill State
   const [isCredit, setIsCredit] = useState(false);
@@ -318,6 +370,245 @@ const CashierDashboard = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeSection, cart, selectedCartIndex, removeFromCart]);
+
+  const hydrateDraftItems = useCallback(async (savedItems) => {
+    const results = await Promise.allSettled(
+      savedItems.map((entry) => productsApi.getById(entry.productId)),
+    );
+
+    const hydratedCart = [];
+    let allNetworkFailed = true;
+
+    results.forEach((result, idx) => {
+      if (result.status === 'fulfilled' && result.value) {
+        allNetworkFailed = false;
+        const product = result.value;
+        if (product.is_active === false) return;
+        const rawQty = Number(savedItems[idx].qty);
+        const minQty = product.sale_type === 'WEIGHT' ? 0.001 : 1;
+        const qty = Number.isFinite(rawQty) && rawQty > 0 ? rawQty : minQty;
+        hydratedCart.push({ ...product, quantity: qty });
+      } else if (result.status === 'rejected') {
+        const msg = String(result.reason?.message || '').toLowerCase();
+        if (msg.includes('not found')) {
+          allNetworkFailed = false;
+        }
+      }
+    });
+
+    return { hydratedCart, allNetworkFailed };
+  }, []);
+
+  // Hydrate this tab's own persisted draft cart items (productId + qty) on mount
+  useEffect(() => {
+    const savedItems = initialDraftItemsRef.current;
+    if (!Array.isArray(savedItems) || savedItems.length === 0) {
+      draftHydratedRef.current = true;
+      return;
+    }
+
+    let cancelled = false;
+
+    const hydrateOwnDraft = async () => {
+      const { hydratedCart, allNetworkFailed } =
+        await hydrateDraftItems(savedItems);
+
+      if (cancelled || draftDiscardedRef.current) return;
+
+      if (allNetworkFailed) {
+        setStatus({
+          type: 'error',
+          message: 'Could not restore draft items. Check connection and refresh.',
+        });
+        return;
+      }
+
+      if (hydratedCart.length > 0) {
+        setCart((prevCart) => {
+          if (prevCart.length === 0) return hydratedCart;
+          const merged = [...prevCart];
+          for (const restored of hydratedCart) {
+            if (!merged.some((item) => item.id === restored.id)) {
+              merged.push(restored);
+            }
+          }
+          return merged;
+        });
+      }
+
+      draftHydratedRef.current = true;
+    };
+
+    hydrateOwnDraft();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateDraftItems]);
+
+  // Persist bill input state under this tab's key (pos:draft:v1:<draftId>).
+  // Never write a draft for an empty cart; delete this tab's key when cart becomes empty.
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+
+    if (cart.length === 0) {
+      loadedDraftJsonRef.current = null;
+      deleteDraftById(draftId);
+      return;
+    }
+
+    const nextValue = {
+      items: cart.map((item) => ({
+        productId: item.id,
+        qty: item.quantity,
+      })),
+      roundAdjust,
+      customerPhone: customerPhoneInput,
+      paymentMethod,
+    };
+    const nextJson = JSON.stringify(nextValue);
+
+    if (
+      loadedDraftJsonRef.current !== null &&
+      nextJson === loadedDraftJsonRef.current
+    ) {
+      return;
+    }
+
+    loadedDraftJsonRef.current = null;
+    writeDraftById(draftId, nextValue);
+  }, [draftId, cart, roundAdjust, customerPhoneInput, paymentMethod]);
+
+  // Verify with other open tabs via BroadcastChannel so duplicating even an empty
+  // tab or a browser that clones navigation flags still assigns a distinct draftId.
+  useEffect(() => {
+    if (!draftId) return undefined;
+    return verifyDraftIdWithOpenTabs(draftId, (freshId) => {
+      setDraftId(freshId);
+    });
+  }, [draftId]);
+
+  // Update heartbeat every 5s while this tab is open and the cart is non-empty
+  const hasCartItems = cart.length > 0;
+  useEffect(() => {
+    if (!hasCartItems || !draftId) return;
+
+    touchDraftHeartbeat(draftId);
+    const intervalId = window.setInterval(() => {
+      touchDraftHeartbeat(draftId);
+    }, HEARTBEAT_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [hasCartItems, draftId]);
+
+  // Warn before closing or refreshing the tab while the cart has items
+  useEffect(() => {
+    if (cart.length === 0) return;
+
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [cart.length]);
+
+  const handleDiscardDraft = () => {
+    draftDiscardedRef.current = true;
+    draftHydratedRef.current = true;
+    loadedDraftJsonRef.current = null;
+    setCart([]);
+    setSelectedCartIndex(-1);
+    setPaymentMethod('CASH');
+    setRoundAdjust(0);
+    setCustomerPhoneInput('');
+    setIsCredit(false);
+    setSelectedCustomer(null);
+    setPaidAmount('');
+    deleteDraftById(draftId);
+    setShowRestoredBanner(false);
+  };
+
+  const handleRestoreOrphan = async (orphan) => {
+    if (!orphan || restoringOrphanId) return;
+    setRestoringOrphanId(orphan.draftId);
+    try {
+      const { hydratedCart, allNetworkFailed } = await hydrateDraftItems(
+        orphan.value.items,
+      );
+
+      if (allNetworkFailed) {
+        setStatus({
+          type: 'error',
+          message: 'Could not restore draft items. Check connection and try again.',
+        });
+        return;
+      }
+
+      if (hydratedCart.length === 0) {
+        deleteDraftById(orphan.draftId);
+        setOrphanDrafts((prev) =>
+          prev.filter((item) => item.draftId !== orphan.draftId),
+        );
+        setStatus({
+          type: 'error',
+          message: 'Products in this draft are no longer available.',
+        });
+        return;
+      }
+
+      if (draftId && draftId !== orphan.draftId) {
+        deleteDraftById(draftId);
+      }
+
+      const restoredValue = {
+        items: hydratedCart.map((item) => ({
+          productId: item.id,
+          qty: item.quantity,
+        })),
+        roundAdjust: orphan.value.roundAdjust ?? 0,
+        customerPhone: orphan.value.customerPhone || '',
+        paymentMethod: orphan.value.paymentMethod || 'CASH',
+      };
+
+      setTabDraftId(orphan.draftId);
+      writeDraftById(orphan.draftId, restoredValue, orphan.savedAt);
+      loadedDraftJsonRef.current = JSON.stringify(restoredValue);
+      draftDiscardedRef.current = false;
+      draftHydratedRef.current = true;
+
+      setDraftId(orphan.draftId);
+      setCart((prevCart) => {
+        if (prevCart.length === 0) return hydratedCart;
+        const merged = [...prevCart];
+        for (const restored of hydratedCart) {
+          if (!merged.some((item) => item.id === restored.id)) {
+            merged.push(restored);
+          }
+        }
+        return merged;
+      });
+      setRoundAdjust(restoredValue.roundAdjust);
+      setCustomerPhoneInput(restoredValue.customerPhone);
+      setPaymentMethod(restoredValue.paymentMethod);
+      setOrphanDrafts([]);
+      setShowRestoredBanner(false);
+      setStatus({ type: 'success', message: 'Unsaved bill restored' });
+      setTimeout(() => setStatus({ type: '', message: '' }), 3000);
+    } finally {
+      setRestoringOrphanId(null);
+    }
+  };
+
+  const handleDiscardOrphan = (orphanId) => {
+    deleteDraftById(orphanId);
+    setOrphanDrafts((prev) => prev.filter((item) => item.draftId !== orphanId));
+  };
 
   // Sync selection index when cart changes
   useEffect(() => {
@@ -632,6 +923,11 @@ Best of luck!`;
       setNewPhoneInput('');
       setCustomerPhoneInput('');
       setPaidAmount('');
+      draftDiscardedRef.current = true;
+      draftHydratedRef.current = true;
+      loadedDraftJsonRef.current = null;
+      deleteDraftById(draftId);
+      setShowRestoredBanner(false);
       setTimeout(() => setStatus({ type: '', message: '' }), 3000);
     } catch (err) {
       setStatus({ type: 'error', message: err.message || 'Checkout failed' });
@@ -699,6 +995,86 @@ Best of luck!`;
         minHeight: 0,
       }}
     >
+      {/* Orphan Draft Recovery Banner */}
+      {!showRestoredBanner && orphanDrafts.length > 0 && cart.length === 0 && (
+        <div
+          className="draft-banner draft-banner-orphans"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="draft-banner-header">
+            <span className="draft-banner-text">
+              {orphanDrafts.length === 1
+                ? 'Unsaved bill found from a closed tab'
+                : `${orphanDrafts.length} unsaved bills found from closed tabs`}
+            </span>
+            <button
+              type="button"
+              className="draft-banner-dismiss"
+              aria-label="Dismiss recovery banner"
+              onClick={() => setOrphanDrafts([])}
+            >
+              &times;
+            </button>
+          </div>
+          <div className="draft-orphan-list">
+            {orphanDrafts.map((orphan) => (
+              <div key={orphan.draftId} className="draft-orphan-row">
+                <span className="draft-orphan-meta">
+                  {orphan.itemCount}{' '}
+                  {orphan.itemCount === 1 ? 'item' : 'items'} &middot; Saved{' '}
+                  {formatSavedTime(orphan.savedAt)}
+                </span>
+                <div className="draft-banner-actions">
+                  <button
+                    type="button"
+                    className="draft-banner-restore"
+                    disabled={restoringOrphanId !== null}
+                    onClick={() => handleRestoreOrphan(orphan)}
+                  >
+                    {restoringOrphanId === orphan.draftId
+                      ? 'Restoring...'
+                      : 'Restore'}
+                  </button>
+                  <button
+                    type="button"
+                    className="draft-banner-discard"
+                    disabled={restoringOrphanId !== null}
+                    onClick={() => handleDiscardOrphan(orphan.draftId)}
+                  >
+                    Discard
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Restored Draft Banner */}
+      {showRestoredBanner && (
+        <div className="draft-banner" role="status" aria-live="polite">
+          <span className="draft-banner-text">Restored unsaved bill</span>
+          <div className="draft-banner-actions">
+            <button
+              type="button"
+              className="draft-banner-discard"
+              onClick={handleDiscardDraft}
+            >
+              Discard
+            </button>
+            <button
+              type="button"
+              className="draft-banner-dismiss"
+              aria-label="Dismiss banner"
+              onClick={() => setShowRestoredBanner(false)}
+            >
+              &times;
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Content Area */}
       <Box
         sx={{
