@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { purchasesApi } from '../api/api';
 import {
@@ -16,10 +16,14 @@ import {
   CircularProgress,
   Alert,
   Chip,
+  TextField,
+  InputAdornment,
 } from '@mui/material';
 import {
   Refresh as RefreshIcon,
   Visibility as VisibilityIcon,
+  Search as SearchIcon,
+  Clear as ClearIcon,
 } from '@mui/icons-material';
 
 const PurchasesList = () => {
@@ -27,6 +31,7 @@ const PurchasesList = () => {
   const [purchases, setPurchases] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
     fetchPurchases();
@@ -53,6 +58,30 @@ const PurchasesList = () => {
   const handleView = (purchase) => {
     navigate(`/admin/purchases/${purchase.id}`);
   };
+
+  const filteredPurchases = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return purchases;
+
+    return purchases.filter((p) => {
+      const refId = `pur-${p.id}`;
+      const supplier = (p.supplier_name || '').toLowerCase();
+      const invoiceNo = (p.invoice_no || '').toLowerCase();
+      const status = (p.payment_status || '').toLowerCase();
+      const notes = (p.notes || '').toLowerCase();
+      const dateStr = p.invoice_date ? new Date(p.invoice_date).toLocaleDateString().toLowerCase() : '';
+
+      return (
+        refId.includes(q) ||
+        String(p.id).includes(q) ||
+        supplier.includes(q) ||
+        invoiceNo.includes(q) ||
+        status.includes(q) ||
+        notes.includes(q) ||
+        dateStr.includes(q)
+      );
+    });
+  }, [purchases, searchTerm]);
 
   const renderStatusChip = (status) => {
     switch (status) {
@@ -98,11 +127,44 @@ const PurchasesList = () => {
             Purchase History
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            {purchases.length} total purchase records
+            {searchTerm.trim()
+              ? `${filteredPurchases.length} of ${purchases.length} purchase records`
+              : `${purchases.length} total purchase records`}
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <IconButton onClick={fetchPurchases} disabled={loading}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+          <TextField
+            size="small"
+            placeholder="Search supplier, invoice no, or Ref ID..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && searchTerm) {
+                setSearchTerm('');
+              }
+            }}
+            sx={{ minWidth: { xs: '100%', sm: 280, md: 320 }, bgcolor: 'background.paper' }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" color="action" />
+                </InputAdornment>
+              ),
+              endAdornment: searchTerm ? (
+                <InputAdornment position="end">
+                  <IconButton
+                    size="small"
+                    onClick={() => setSearchTerm('')}
+                    title="Clear search"
+                    edge="end"
+                  >
+                    <ClearIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : null,
+            }}
+          />
+          <IconButton onClick={fetchPurchases} disabled={loading} title="Refresh">
             <RefreshIcon />
           </IconButton>
         </Box>
@@ -134,7 +196,7 @@ const PurchasesList = () => {
           <TableHead>
             <TableRow>
               <TableCell>Ref ID</TableCell>
-              <TableCell>Date</TableCell>
+              <TableCell>Invoice Date</TableCell>
               <TableCell>Supplier</TableCell>
               <TableCell>Invoice No</TableCell>
               <TableCell align="right">Taxable</TableCell>
@@ -145,16 +207,18 @@ const PurchasesList = () => {
             </TableRow>
           </TableHead>
           <TableBody>
-            {purchases.length === 0 && !loading ? (
+            {filteredPurchases.length === 0 && !loading ? (
               <TableRow>
                 <TableCell colSpan={9} align="center" sx={{ py: 8 }}>
                   <Typography variant="body2" color="text.secondary">
-                    No purchases found
+                    {searchTerm.trim()
+                      ? `No purchases found matching "${searchTerm.trim()}"`
+                      : 'No purchases found'}
                   </Typography>
                 </TableCell>
               </TableRow>
             ) : (
-              purchases.map((purchase) => (
+              filteredPurchases.map((purchase) => (
                 <TableRow key={purchase.id} hover>
                   <TableCell>
                     <Typography variant="body2" fontWeight={600}>
@@ -163,13 +227,7 @@ const PurchasesList = () => {
                   </TableCell>
                   <TableCell>
                     <Typography variant="body2">
-                      {new Date(purchase.created_at || purchase.invoice_date).toLocaleDateString()}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {new Date(purchase.created_at || purchase.invoice_date).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {purchase.invoice_date ? new Date(purchase.invoice_date).toLocaleDateString() : '—'}
                     </Typography>
                   </TableCell>
                   <TableCell>

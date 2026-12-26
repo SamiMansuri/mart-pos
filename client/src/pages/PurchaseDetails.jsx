@@ -222,7 +222,15 @@ const PurchaseDetails = () => {
                 <Grid item xs={6}>
                   <Typography variant="caption" color="text.secondary" display="block">Invoice Date</Typography>
                   <Typography variant="body2" fontWeight={600}>
-                    {new Date(purchase.invoice_date).toLocaleDateString()}
+                    {purchase.invoice_date ? new Date(purchase.invoice_date).toLocaleDateString() : '—'}
+                  </Typography>
+                </Grid>
+                <Grid item xs={6}>
+                  <Typography variant="caption" color="text.secondary" display="block">Created At</Typography>
+                  <Typography variant="body2" fontWeight={600}>
+                    {purchase.created_at
+                      ? `${new Date(purchase.created_at).toLocaleDateString()} ${new Date(purchase.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                      : '—'}
                   </Typography>
                 </Grid>
                 {purchase.notes && (

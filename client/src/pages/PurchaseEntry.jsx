@@ -218,12 +218,17 @@ const ProductSearch = ({ onSelect, onAddNew }) => {
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const wrapperRef = useRef(null);
   const inputRef = useRef(null);
+  const itemRefs = useRef([]);
 
   useEffect(() => {
     const handler = (e) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) setOpen(false);
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        setOpen(false);
+        setActiveIndex(-1);
+      }
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
@@ -231,23 +236,80 @@ const ProductSearch = ({ onSelect, onAddNew }) => {
 
   useEffect(() => {
     const t = setTimeout(async () => {
-      if (!query.trim()) { setResults([]); setOpen(false); return; }
+      if (!query.trim()) {
+        setResults([]);
+        setOpen(false);
+        setActiveIndex(-1);
+        return;
+      }
       setLoading(true);
       try {
         const res = await productsApi.getAll(1, 20, query);
         setResults(res.products || []);
         setOpen(true);
-      } catch { setResults([]); }
+        setActiveIndex(-1);
+      } catch {
+        setResults([]);
+        setActiveIndex(-1);
+      }
       finally { setLoading(false); }
     }, 300);
     return () => clearTimeout(t);
   }, [query]);
+
+  useEffect(() => {
+    if (open && activeIndex >= 0 && itemRefs.current[activeIndex]) {
+      itemRefs.current[activeIndex].scrollIntoView({ block: "nearest" });
+    }
+  }, [activeIndex, open]);
 
   const handleSelect = (product) => {
     onSelect(product);
     setQuery("");
     setResults([]);
     setOpen(false);
+    setActiveIndex(-1);
+  };
+
+  const handleAddNew = () => {
+    onAddNew(query);
+    setOpen(false);
+    setQuery("");
+    setActiveIndex(-1);
+  };
+
+  const handleKeyDown = (e) => {
+    if (!open) {
+      if (e.key === "ArrowDown" && (results.length > 0 || query.trim())) {
+        e.preventDefault();
+        setOpen(true);
+        setActiveIndex(0);
+      }
+      return;
+    }
+
+    const totalOptions = results.length > 0 ? results.length + 1 : 1;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev < totalOptions - 1 ? prev + 1 : 0));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev > 0 ? prev - 1 : totalOptions - 1));
+    } else if (e.key === "Enter") {
+      if (activeIndex >= 0) {
+        e.preventDefault();
+        if (results.length > 0 && activeIndex < results.length) {
+          handleSelect(results[activeIndex]);
+        } else {
+          handleAddNew();
+        }
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setOpen(false);
+      setActiveIndex(-1);
+    }
   };
 
   return (
@@ -259,6 +321,7 @@ const ProductSearch = ({ onSelect, onAddNew }) => {
         placeholder="Search product by name to add..."
         value={query}
         onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={handleKeyDown}
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">
@@ -280,20 +343,29 @@ const ProductSearch = ({ onSelect, onAddNew }) => {
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1, fontSize: "13px" }}>
                 No products found for "{query}"
               </Typography>
-              <Button size="small" variant="outlined" startIcon={<AddIcon />}
-                onClick={() => { onAddNew(query); setOpen(false); setQuery(""); }}>
+              <Button
+                ref={(el) => { itemRefs.current[0] = el; }}
+                size="small"
+                variant={activeIndex === 0 ? "contained" : "outlined"}
+                startIcon={<AddIcon />}
+                onClick={handleAddNew}>
                 Add "{query}" as new product
               </Button>
             </Box>
           ) : (
             <>
-              {results.map((p) => (
-                <Box key={p.id} onClick={() => handleSelect(p)} sx={{
-                  px: 2, py: 1, cursor: "pointer",
-                  borderBottom: "1px solid #f0f0f0",
-                  "&:hover": { bgcolor: "#f8fafc" },
-                  "&:last-child": { borderBottom: "none" },
-                }}>
+              {results.map((p, idx) => (
+                <Box
+                  key={p.id}
+                  ref={(el) => { itemRefs.current[idx] = el; }}
+                  onClick={() => handleSelect(p)}
+                  sx={{
+                    px: 2, py: 1, cursor: "pointer",
+                    borderBottom: "1px solid #f0f0f0",
+                    bgcolor: activeIndex === idx ? "#eff6ff" : "transparent",
+                    "&:hover": { bgcolor: activeIndex === idx ? "#eff6ff" : "#f8fafc" },
+                    "&:last-child": { borderBottom: "none" },
+                  }}>
                   <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <Typography sx={{ fontSize: "13px", fontWeight: 500 }}>{p.name}</Typography>
                     <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
@@ -315,10 +387,16 @@ const ProductSearch = ({ onSelect, onAddNew }) => {
                   </Typography>
                 </Box>
               ))}
-              <Box onClick={() => { onAddNew(query); setOpen(false); setQuery(""); }}
-                sx={{ px: 2, py: 1, cursor: "pointer", color: "primary.main", fontSize: "13px",
+              <Box
+                ref={(el) => { itemRefs.current[results.length] = el; }}
+                onClick={handleAddNew}
+                sx={{
+                  px: 2, py: 1, cursor: "pointer", color: "primary.main", fontSize: "13px",
                   fontWeight: 600, display: "flex", alignItems: "center", gap: 0.5,
-                  borderTop: "1px solid #eee", "&:hover": { bgcolor: "#f0f7ff" } }}>
+                  borderTop: "1px solid #eee",
+                  bgcolor: activeIndex === results.length ? "#eff6ff" : "transparent",
+                  "&:hover": { bgcolor: "#f0f7ff" },
+                }}>
                 <AddIcon fontSize="small" /> Add New Product
               </Box>
             </>
