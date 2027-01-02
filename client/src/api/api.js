@@ -289,6 +289,11 @@ export const suppliersApi = {
 
 export const purchasesApi = {
   getAll: () => apiFetch('/purchases'),
+  checkInvoiceNo: (invoiceNo, supplierId = null) => {
+    const params = new URLSearchParams({ invoice_no: invoiceNo });
+    if (supplierId) params.set('supplier_id', String(supplierId));
+    return apiFetch(`/purchases/check-invoice?${params.toString()}`);
+  },
   getById: (id) => apiFetch(`/purchases/${id}`),
   create: (data) => apiFetch('/purchases', {
     method: 'POST',

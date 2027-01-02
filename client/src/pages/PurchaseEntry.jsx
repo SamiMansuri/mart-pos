@@ -62,10 +62,13 @@ const AddSupplierModal = ({ open, onClose, onAdded, initialName = "" }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const nameInputRef = useRef(null);
+
   useEffect(() => {
     if (open) {
       setForm({ name: initialName || "", phone: "", gstin: "", address: "" });
       setError("");
+      setTimeout(() => nameInputRef.current?.focus(), 50);
     }
   }, [open, initialName]);
 
@@ -85,6 +88,13 @@ const AddSupplierModal = ({ open, onClose, onAdded, initialName = "" }) => {
     }
   };
 
+  const handleModalKeyDown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !loading) {
+      e.preventDefault();
+      handleSave();
+    }
+  };
+
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 700, fontSize: "16px", py: 1.5 }}>Add New Supplier</DialogTitle>
@@ -92,13 +102,13 @@ const AddSupplierModal = ({ open, onClose, onAdded, initialName = "" }) => {
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         <Grid container spacing={2} sx={{ mt: 0.2 }}>
           <Grid item xs={12}>
-            <TextField fullWidth size="small" label="Supplier Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <TextField fullWidth size="small" label="Supplier Name *" inputRef={nameInputRef} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} onKeyDown={handleModalKeyDown} />
           </Grid>
           <Grid item xs={6}>
-            <TextField fullWidth size="small" label="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <TextField fullWidth size="small" label="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} onKeyDown={handleModalKeyDown} />
           </Grid>
           <Grid item xs={6}>
-            <TextField fullWidth size="small" label="GSTIN" value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} inputProps={{ maxLength: 15 }} />
+            <TextField fullWidth size="small" label="GSTIN" value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} onKeyDown={handleModalKeyDown} inputProps={{ maxLength: 15 }} />
           </Grid>
           <Grid item xs={12}>
             <TextField fullWidth size="small" label="Address" multiline rows={2} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
@@ -121,6 +131,8 @@ const AddProductModal = ({ open, onClose, onAdded, initialName, initialData }) =
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const nameInputRef = useRef(null);
+
   useEffect(() => {
     if (open) {
       if (initialData) {
@@ -135,6 +147,7 @@ const AddProductModal = ({ open, onClose, onAdded, initialName, initialData }) =
         setForm({ product_name: initialName || "", selling_price: "", gst_rate: "", hsn_code: "", sale_type: "UNIT" });
       }
       setError("");
+      setTimeout(() => nameInputRef.current?.focus(), 50);
     }
   }, [open, initialName, initialData]);
 
@@ -160,6 +173,13 @@ const AddProductModal = ({ open, onClose, onAdded, initialName, initialData }) =
     }
   };
 
+  const handleModalKeyDown = (e) => {
+    if (e.key === "Enter" && !loading) {
+      e.preventDefault();
+      handleSave();
+    }
+  };
+
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 700, fontSize: "16px", py: 1.5 }}>Add New Product</DialogTitle>
@@ -167,11 +187,12 @@ const AddProductModal = ({ open, onClose, onAdded, initialName, initialData }) =
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         <Grid container spacing={2} sx={{ mt: 0.2 }}>
           <Grid item xs={12}>
-            <TextField fullWidth size="small" label="Product Name *" value={form.product_name} onChange={(e) => setForm({ ...form, product_name: e.target.value })} />
+            <TextField fullWidth size="small" label="Product Name *" inputRef={nameInputRef} value={form.product_name} onChange={(e) => setForm({ ...form, product_name: e.target.value })} onKeyDown={handleModalKeyDown} />
           </Grid>
           <Grid item xs={6}>
             <TextField fullWidth size="small" label="Selling Price *" type="number" value={form.selling_price}
               onChange={(e) => setForm({ ...form, selling_price: e.target.value })}
+              onKeyDown={handleModalKeyDown}
               InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
               inputProps={{ min: 0, step: "0.01" }} />
           </Grid>
@@ -189,7 +210,7 @@ const AddProductModal = ({ open, onClose, onAdded, initialName, initialData }) =
             </FormControl>
           </Grid>
           <Grid item xs={6}>
-            <TextField fullWidth size="small" label="HSN Code" value={form.hsn_code} onChange={(e) => setForm({ ...form, hsn_code: e.target.value })} inputProps={{ maxLength: 8 }} />
+            <TextField fullWidth size="small" label="HSN Code" value={form.hsn_code} onChange={(e) => setForm({ ...form, hsn_code: e.target.value })} onKeyDown={handleModalKeyDown} inputProps={{ maxLength: 8 }} />
           </Grid>
           <Grid item xs={6}>
             <FormControl fullWidth size="small">
@@ -213,14 +234,15 @@ const AddProductModal = ({ open, onClose, onAdded, initialName, initialData }) =
 };
 
 // ─── Product Search Dropdown ──────────────────────────────────────────────────
-const ProductSearch = ({ onSelect, onAddNew }) => {
+const ProductSearch = ({ onSelect, onAddNew, inputRef: externalInputRef }) => {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const wrapperRef = useRef(null);
-  const inputRef = useRef(null);
+  const internalInputRef = useRef(null);
+  const inputRef = externalInputRef || internalInputRef;
   const itemRefs = useRef([]);
 
   useEffect(() => {
@@ -245,9 +267,10 @@ const ProductSearch = ({ onSelect, onAddNew }) => {
       setLoading(true);
       try {
         const res = await productsApi.getAll(1, 20, query);
-        setResults(res.products || []);
+        const list = res.products || [];
+        setResults(list);
         setOpen(true);
-        setActiveIndex(-1);
+        setActiveIndex(0);
       } catch {
         setResults([]);
         setActiveIndex(-1);
@@ -416,6 +439,7 @@ const PurchaseEntry = () => {
   // Header state
   const [supplier, setSupplier] = useState(null);
   const [invoiceNo, setInvoiceNo] = useState("");
+  const [duplicateInvoiceWarning, setDuplicateInvoiceWarning] = useState(null);
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().split("T")[0]);
   const [notes, setNotes] = useState("");
   const [invoicePdf, setInvoicePdf] = useState(null);
@@ -426,6 +450,59 @@ const PurchaseEntry = () => {
   const [productModalInitialData, setProductModalInitialData] = useState(null);
   const [isPdfDragOver, setIsPdfDragOver] = useState(false);
   const pdfInputRef = useRef(null);
+
+  // Keyboard navigation refs
+  const supplierInputRef = useRef(null);
+  const invoiceNoRef = useRef(null);
+  const invoiceDateRef = useRef(null);
+  const notesRef = useRef(null);
+  const productSearchInputRef = useRef(null);
+  const qtyRef = useRef(null);
+  const costPriceRef = useRef(null);
+  const mrpRef = useRef(null);
+  const hsnRef = useRef(null);
+  const expiryRef = useRef(null);
+
+  const focusAndSelect = (ref) => {
+    setTimeout(() => {
+      ref.current?.focus();
+      if (typeof ref.current?.select === "function") {
+        ref.current.select();
+      }
+    }, 0);
+  };
+
+  useEffect(() => {
+    focusAndSelect(supplierInputRef);
+  }, []);
+
+  useEffect(() => {
+    setDuplicateInvoiceWarning(null);
+    const trimmed = invoiceNo.trim();
+    if (!trimmed) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await purchasesApi.checkInvoiceNo(trimmed, supplier?.id || null);
+        if (!cancelled) {
+          setDuplicateInvoiceWarning(res?.exists ? res.purchase : null);
+        }
+      } catch (err) {
+        console.error("Failed to check duplicate invoice number:", err);
+        if (!cancelled) {
+          setDuplicateInvoiceWarning(null);
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [invoiceNo, supplier?.id]);
 
   useEffect(() => {
     return () => {
@@ -597,6 +674,7 @@ const PurchaseEntry = () => {
       gst_rate: String(parseFloat(product.gst_rate) || 0),
       hsn_code: product.hsn_code || "",
     });
+    focusAndSelect(qtyRef);
   };
 
   const handleFormChange = (field) => (e) => setItemForm((f) => ({ ...f, [field]: e.target.value }));
@@ -625,10 +703,40 @@ const PurchaseEntry = () => {
       ...gst,
     }]);
 
-    // Reset item form but keep product selected for fast entry of same product
+    // Reset item form and return focus to product search for rapid entry
     setSelectedProduct(null);
     setItemForm({ qty: "1", cost_price: "", mrp: "", expiry_date: "", gst_rate: "0", hsn_code: "" });
     setStatus({ type: "", message: "" });
+    focusAndSelect(productSearchInputRef);
+  };
+
+  const handleItemFieldKeyDown = (prevRef, nextRef, isLast = false) => (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      handleAddItem();
+      return;
+    }
+    if (e.key === "Enter" && e.shiftKey) {
+      e.preventDefault();
+      if (prevRef) {
+        focusAndSelect(prevRef);
+      }
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (isLast) {
+        handleAddItem();
+      } else if (nextRef) {
+        focusAndSelect(nextRef);
+      }
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setSelectedProduct(null);
+      focusAndSelect(productSearchInputRef);
+    }
   };
 
   const handleDeleteItem = (id) => setItems((prev) => prev.filter((i) => i.id !== id));
@@ -677,12 +785,38 @@ const PurchaseEntry = () => {
       if (invoicePdf?.url) URL.revokeObjectURL(invoicePdf.url);
       setInvoicePdf(null);
       if (pdfInputRef.current) pdfInputRef.current.value = "";
+      focusAndSelect(supplierInputRef);
     } catch (err) {
       setStatus({ type: "error", message: err.message || "Failed to save purchase" });
     } finally {
       setLoading(false);
     }
   };
+
+  const handleSaveRef = useRef(handleSave);
+  handleSaveRef.current = handleSave;
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e) => {
+      if (openSupplierModal || openProductModal || openReconciliationModal) return;
+
+      if (e.key === "F2") {
+        e.preventDefault();
+        focusAndSelect(productSearchInputRef);
+        return;
+      }
+
+      if (e.key === "F8" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s")) {
+        e.preventDefault();
+        if (!loading && items.length > 0) {
+          handleSaveRef.current();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, [openSupplierModal, openProductModal, openReconciliationModal, loading, items.length]);
 
   return (
     <Box sx={{
@@ -788,12 +922,16 @@ const PurchaseEntry = () => {
                     }
                     setSupplier(newValue);
                     setSupplierSearchTerm("");
+                    if (newValue) {
+                      focusAndSelect(invoiceNoRef);
+                    }
                   }}
                   loading={supplierLoading}
                   noOptionsText={supplierSearchTerm.trim() ? "No supplier found" : null}
                   renderInput={(params) => (
                     <TextField
                       {...params}
+                      inputRef={supplierInputRef}
                       required
                       label="Supplier"
                       placeholder="Type supplier name..."
@@ -878,22 +1016,62 @@ const PurchaseEntry = () => {
               </Box>
             </Grid>
             <Grid item xs={12} sm={3} md={3.5}>
-              <TextField fullWidth size="small" label="Invoice No" placeholder="Optional"
-                value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} />
+              <TextField
+                fullWidth
+                size="small"
+                label="Invoice No"
+                placeholder="Optional"
+                inputRef={invoiceNoRef}
+                value={invoiceNo}
+                onChange={(e) => setInvoiceNo(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    focusAndSelect(e.shiftKey ? supplierInputRef : invoiceDateRef);
+                  }
+                }}
+                sx={duplicateInvoiceWarning ? {
+                  "& .MuiOutlinedInput-notchedOutline": { borderColor: "#f59e0b" },
+                  "& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#d97706" },
+                  "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#d97706" },
+                } : undefined}
+              />
             </Grid>
             <Grid item xs={12} sm={3} md={3.5}>
               <TextField fullWidth size="small" required label="Invoice Date" type="date"
+                inputRef={invoiceDateRef}
                 value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    focusAndSelect(e.shiftKey ? invoiceNoRef : productSearchInputRef);
+                  }
+                }}
                 InputLabelProps={{ shrink: true }} />
             </Grid>
             <Grid item xs={12} sm={6} md={6}>
               <TextField fullWidth size="small" label="Notes" placeholder="Optional"
-                value={notes} onChange={(e) => setNotes(e.target.value)} />
+                inputRef={notesRef}
+                value={notes} onChange={(e) => setNotes(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    focusAndSelect(e.shiftKey ? invoiceDateRef : productSearchInputRef);
+                  }
+                }} />
             </Grid>
             <Grid item xs={12} sm={6} md={6}>
               {!invoicePdf ? (
                 <Box
+                  role="button"
+                  tabIndex={0}
                   onClick={() => pdfInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      pdfInputRef.current?.click();
+                    }
+                  }}
                   onDragOver={(e) => {
                     e.preventDefault();
                     setIsPdfDragOver(true);
@@ -1062,6 +1240,32 @@ const PurchaseEntry = () => {
               )}
             </Grid>
           </Grid>
+          {duplicateInvoiceWarning && (
+            <Alert
+              severity="warning"
+              sx={{ mt: 1.25, py: 0.25, borderRadius: 2, alignItems: "center" }}
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => window.open(`/admin/purchases/${duplicateInvoiceWarning.id}`, "_blank", "noopener,noreferrer")}
+                  sx={{ fontWeight: 700, whiteSpace: "nowrap" }}
+                >
+                  View Purchase
+                </Button>
+              }
+            >
+              Invoice <strong>{duplicateInvoiceWarning.invoice_no}</strong> already exists
+              {duplicateInvoiceWarning.supplier_name ? ` for ${duplicateInvoiceWarning.supplier_name}` : ""}
+              {duplicateInvoiceWarning.invoice_date
+                ? ` (${new Date(duplicateInvoiceWarning.invoice_date).toLocaleDateString("en-IN")}`
+                : ""}
+              {duplicateInvoiceWarning.total_amount != null
+                ? `${duplicateInvoiceWarning.invoice_date ? ", " : " ("}₹${Number(duplicateInvoiceWarning.total_amount).toFixed(2)})`
+                : duplicateInvoiceWarning.invoice_date ? ")" : ""}
+              .
+            </Alert>
+          )}
         </Box>
       </Box>
 
@@ -1074,13 +1278,17 @@ const PurchaseEntry = () => {
           {/* Product search row */}
           <Box sx={{ display: "flex", gap: 1.5, alignItems: "center", mb: selectedProduct ? 1.5 : 0 }}>
             <ProductSearch
+              inputRef={productSearchInputRef}
               onSelect={handleProductSelect}
               onAddNew={(name) => { setAddProductName(name); setOpenProductModal(true); }}
             />
             {selectedProduct && (
               <Chip
                 label={`${selectedProduct.name}${selectedProduct.cost_price && parseFloat(selectedProduct.cost_price) > 0 ? ` (Cost: ${fmt(selectedProduct.cost_price)})` : ""}`}
-                onDelete={() => setSelectedProduct(null)}
+                onDelete={() => {
+                  setSelectedProduct(null);
+                  focusAndSelect(productSearchInputRef);
+                }}
                 color="primary"
                 size="small"
               />
@@ -1093,18 +1301,25 @@ const PurchaseEntry = () => {
               <Box sx={{ bgcolor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px", p: 1.5 }}>
                 <Grid container spacing={1.5} alignItems="flex-end">
                   <Grid item xs={4} sm={2} md={1.5}>
-                    <TextField sx={{ width: "80px" }} size="small" label="Qty *" type="number" value={itemForm.qty}
-                      onChange={handleFormChange("qty")} inputProps={{ min: "0", step: "1" }} />
+                    <TextField sx={{ width: "80px" }} size="small" label="Qty *" type="number"
+                      inputRef={qtyRef} value={itemForm.qty}
+                      onChange={handleFormChange("qty")}
+                      onKeyDown={handleItemFieldKeyDown(productSearchInputRef, costPriceRef)}
+                      inputProps={{ min: "0", step: "1" }} />
                   </Grid>
                   <Grid item xs={6} sm={3} md={2}>
-                    <TextField sx={{ width: "150px" }} size="small" label="Cost Price *" type="number" value={itemForm.cost_price}
+                    <TextField sx={{ width: "150px" }} size="small" label="Cost Price *" type="number"
+                      inputRef={costPriceRef} value={itemForm.cost_price}
                       onChange={handleFormChange("cost_price")}
+                      onKeyDown={handleItemFieldKeyDown(qtyRef, mrpRef)}
                       InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                       inputProps={{ min: "0", step: "0.01" }} />
                   </Grid>
                   <Grid item xs={6} sm={3} md={1.8}>
-                    <TextField sx={{ width: "150px" }} size="small" label="MRP" type="number" value={itemForm.mrp}
+                    <TextField sx={{ width: "150px" }} size="small" label="MRP" type="number"
+                      inputRef={mrpRef} value={itemForm.mrp}
                       onChange={handleFormChange("mrp")}
+                      onKeyDown={handleItemFieldKeyDown(costPriceRef, hsnRef)}
                       InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                       inputProps={{ min: "0", step: "1" }} />
                   </Grid>
@@ -1121,12 +1336,18 @@ const PurchaseEntry = () => {
                     </FormControl>
                   </Grid>
                   <Grid item xs={6} sm={2} md={1.8}>
-                    <TextField sx={{ width: "103px" }} size="small" label="HSN Code" placeholder="HSN" value={itemForm.hsn_code}
-                      onChange={handleFormChange("hsn_code")} inputProps={{ maxLength: 8 }} />
+                    <TextField sx={{ width: "103px" }} size="small" label="HSN Code" placeholder="HSN"
+                      inputRef={hsnRef} value={itemForm.hsn_code}
+                      onChange={handleFormChange("hsn_code")}
+                      onKeyDown={handleItemFieldKeyDown(mrpRef, expiryRef)}
+                      inputProps={{ maxLength: 8 }} />
                   </Grid>
                   <Grid item xs={6} sm={3} md={2}>
-                    <TextField fullWidth size="small" label="Expiry Date" type="date" value={itemForm.expiry_date}
-                      onChange={handleFormChange("expiry_date")} InputLabelProps={{ shrink: true }} />
+                    <TextField fullWidth size="small" label="Expiry Date" type="date"
+                      inputRef={expiryRef} value={itemForm.expiry_date}
+                      onChange={handleFormChange("expiry_date")}
+                      onKeyDown={handleItemFieldKeyDown(hsnRef, null, true)}
+                      InputLabelProps={{ shrink: true }} />
                   </Grid>
                   <Grid item xs={6} sm={2} md={1.1}>
                     <Button fullWidth variant="contained" size="small" onClick={handleAddItem}
@@ -1138,18 +1359,23 @@ const PurchaseEntry = () => {
 
                 {/* Live GST Preview */}
                 {gstPreview && (
-                  <Box sx={{ mt: 1, display: "flex", gap: 2, flexWrap: "wrap" }}>
-                    <Typography variant="caption" color="text.secondary">
-                      Taxable: <b>{fmt(gstPreview.taxable)}</b>
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      CGST: <b>{fmt(gstPreview.cgst)}</b>
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      SGST: <b>{fmt(gstPreview.sgst)}</b>
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      Total: <b style={{ color: "#1976d2" }}>{fmt(gstPreview.total)}</b>
+                  <Box sx={{ mt: 1, display: "flex", gap: 2, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+                    <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
+                      <Typography variant="caption" color="text.secondary">
+                        Taxable: <b>{fmt(gstPreview.taxable)}</b>
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        CGST: <b>{fmt(gstPreview.cgst)}</b>
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        SGST: <b>{fmt(gstPreview.sgst)}</b>
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Total: <b style={{ color: "#1976d2" }}>{fmt(gstPreview.total)}</b>
+                      </Typography>
+                    </Box>
+                    <Typography variant="caption" sx={{ color: "#64748b", fontSize: "11px" }}>
+                      Enter / Shift+Enter: next / prev · Ctrl+Enter: add · Esc: search
                     </Typography>
                   </Box>
                 )}
@@ -1314,6 +1540,7 @@ const PurchaseEntry = () => {
         onAdded={(s) => {
           setSupplier(s);
           setSupplierSearchTerm("");
+          focusAndSelect(invoiceNoRef);
         }}
       />
 

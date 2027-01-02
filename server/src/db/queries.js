@@ -438,6 +438,21 @@ export const PURCHASE_QUERIES = {
   GET_FOR_UPDATE: `
     SELECT * FROM purchases WHERE id = $1 FOR UPDATE
   `,
+  CHECK_INVOICE_EXISTS: `
+    SELECT
+      p.id,
+      p.invoice_no,
+      p.invoice_date,
+      p.total_amount,
+      p.supplier_id,
+      s.name AS supplier_name
+    FROM purchases p
+    LEFT JOIN suppliers s ON s.id = p.supplier_id
+    WHERE LOWER(TRIM(p.invoice_no)) = LOWER(TRIM($1))
+      AND ($2::int IS NULL OR p.supplier_id = $2::int)
+    ORDER BY p.created_at DESC
+    LIMIT 1
+  `,
 };
 
 export const PURCHASE_PAYMENT_QUERIES = {

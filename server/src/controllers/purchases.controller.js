@@ -13,6 +13,44 @@ export const getAllPurchases = asyncHandler(async (req, res) => {
   res.status(200).json(getSuccessResponse({ data: result.rows, status: 200 }));
 });
 
+export const checkInvoiceExists = asyncHandler(async (req, res) => {
+  const { invoice_no, supplier_id } = req.query;
+
+  const trimmedInvoiceNo = typeof invoice_no === "string" ? invoice_no.trim() : "";
+  if (!trimmedInvoiceNo) {
+    return res.status(200).json(
+      getSuccessResponse({
+        data: { exists: false, purchase: null },
+        status: 200,
+      }),
+    );
+  }
+
+  const parsedSupplierId = supplier_id ? Number(supplier_id) : null;
+  if (supplier_id && (!Number.isInteger(parsedSupplierId) || parsedSupplierId <= 0)) {
+    throw createHttpError(400, "Invalid supplier_id");
+  }
+
+  const result = await withTransaction(async (client) => {
+    return client.query(PURCHASE_QUERIES.CHECK_INVOICE_EXISTS, [
+      trimmedInvoiceNo,
+      parsedSupplierId,
+    ]);
+  });
+
+  const existing = result.rows[0] || null;
+
+  res.status(200).json(
+    getSuccessResponse({
+      data: {
+        exists: Boolean(existing),
+        purchase: existing,
+      },
+      status: 200,
+    }),
+  );
+});
+
 export const getPurchaseById = asyncHandler(async (req, res) => {
   const { purchase_id } = req.params;
 
